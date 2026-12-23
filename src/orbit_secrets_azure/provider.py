@@ -188,9 +188,13 @@ def _default_credential_factory() -> _Credential:
 
 def _default_client_factory(vault_url: str, credential: _Credential) -> _VaultClient:
     """Create the async Key Vault client using the caller-selected async identity."""
+    from azure.core.credentials_async import AsyncTokenCredential
     from azure.keyvault.secrets.aio import SecretClient
 
-    return cast(_VaultClient, SecretClient(vault_url=vault_url, credential=credential))
+    # The provider only owns and closes credentials. Azure's runtime-created credential
+    # implements the wider SDK protocol, while injected fakes need only implement close().
+    sdk_credential = cast(AsyncTokenCredential, credential)
+    return cast(_VaultClient, SecretClient(vault_url=vault_url, credential=sdk_credential))
 
 
 def _decode_response(response: Any) -> SecretValue:
