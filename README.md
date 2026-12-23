@@ -2,7 +2,7 @@
 
 `orbit-secrets-azure` implements the provider-neutral async `SecretProvider` contract from `orbit-secrets`. It owns the azure-keyvault-secrets async SecretClient, provider-specific identity, finite request timeout, bounded concurrency, safe error mapping, and client cleanup.
 
-**Status:** unpublished v0.1.0-alpha adapter review candidate. Unit tests use fake clients; no live credentials or production cloud service are required for tests.
+**Status:** unpublished v0.1.0-alpha adapter review candidate. It supports Python 3.11 through 3.14. Unit tests use fake clients; no live credentials or production cloud service are required for tests.
 
 ## Install
 
