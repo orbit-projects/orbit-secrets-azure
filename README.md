@@ -7,7 +7,8 @@
 ## Install
 
 ```bash
-python -m pip install orbit-secrets orbit-secrets-azure
+# Run from the Orbit workspace root after checking out these sibling repositories.
+python -m pip install -e ./orbit-secrets -e ./orbit-secrets-azure
 ```
 
 ## Resolve and refresh
