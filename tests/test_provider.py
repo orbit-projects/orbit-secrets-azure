@@ -13,8 +13,10 @@
 # limitations under the License.
 """Azure Key Vault adapter version, identity cleanup, and error behavior."""
 
+import asyncio
+
 import pytest
-from orbit_secrets import SecretAccessDeniedError, SecretReference
+from orbit_secrets import SecretAccessDeniedError, SecretReference, SecretUnavailableError
 
 from orbit_secrets_azure import AzureSecretsConfig, AzureSecretsProvider
 
@@ -37,14 +39,19 @@ class FakeCredential:
 
 
 class FakeClient:
-    def __init__(self, response=None, error=None):
+    def __init__(self, response=None, error=None, gate=None):
         self.response = response or Response()
         self.error = error
+        self.gate = gate
+        self.started = asyncio.Event()
         self.args = None
         self.closed = False
 
     async def get_secret(self, name, version=None):
         self.args = (name, version)
+        self.started.set()
+        if self.gate is not None:
+            await self.gate.wait()
         if self.error:
             raise self.error
         return self.response
@@ -84,6 +91,49 @@ async def test_denied_response_is_sanitized():
         await provider.resolve(SecretReference(name="orders-db"))
     assert "secret token" not in str(caught.value)
     await provider.aclose()
+
+
+@pytest.mark.asyncio
+async def test_timeout_is_sanitized_and_retryable():
+    gate = asyncio.Event()
+    client = FakeClient(gate=gate)
+    provider = AzureSecretsProvider(
+        AzureSecretsConfig(vault_url="https://vault.example.net", request_timeout_seconds=0.01),
+        credential_factory=FakeCredential,
+        client_factory=lambda _url, _credential: client,
+    )
+
+    read = asyncio.create_task(provider.resolve(SecretReference(name="orders-db")))
+    await asyncio.wait_for(client.started.wait(), timeout=1)
+    with pytest.raises(SecretUnavailableError) as caught:
+        await read
+
+    assert caught.value.retryable
+    await provider.aclose()
+    assert client.closed
+
+
+@pytest.mark.asyncio
+async def test_cancellation_releases_close_drain_and_closes_owned_resources():
+    gate = asyncio.Event()
+    credential, client = FakeCredential(), FakeClient(gate=gate)
+    provider = AzureSecretsProvider(
+        AzureSecretsConfig(vault_url="https://vault.example.net"),
+        credential_factory=lambda: credential,
+        client_factory=lambda _url, _credential: client,
+    )
+    read = asyncio.create_task(provider.resolve(SecretReference(name="orders-db")))
+    await asyncio.wait_for(client.started.wait(), timeout=1)
+    close = asyncio.create_task(provider.aclose())
+    await asyncio.sleep(0)
+    assert not close.done()
+
+    read.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await read
+    await close
+
+    assert client.closed and credential.closed
 
 
 @pytest.mark.parametrize(
