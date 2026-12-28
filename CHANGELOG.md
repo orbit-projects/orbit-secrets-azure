@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Verify wheel and source distribution installation and imports in CI.
+- Attempt to close both the Key Vault client and identity credential, and retry only failed cleanup.
 
 ## 0.1.0a1
 
