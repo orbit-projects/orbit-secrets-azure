@@ -76,6 +76,8 @@ class AzureSecretsProvider:
         self._client_factory = client_factory or _default_client_factory
         self._credential: _Credential | None = None
         self._client: _VaultClient | None = None
+        self._client_closed = False
+        self._credential_closed = False
         self._client_lock = asyncio.Lock()
         self._close_lock = asyncio.Lock()
         self._condition = asyncio.Condition()
@@ -152,21 +154,30 @@ class AzureSecretsProvider:
             async with self._condition:
                 self._closing = True
                 await self._condition.wait_for(lambda: self._active == 0)
-            try:
-                if self._client is not None:
+            close_failed = False
+            if self._client is not None and not self._client_closed:
+                try:
                     result = self._client.close()
                     if inspect.isawaitable(result):
                         await result
-                if self._credential is not None:
+                    self._client_closed = True
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    close_failed = True
+            if self._credential is not None and not self._credential_closed:
+                try:
                     result = self._credential.close()
                     if inspect.isawaitable(result):
                         await result
-            except asyncio.CancelledError:
-                raise
-            except Exception:
+                    self._credential_closed = True
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    close_failed = True
+            if close_failed:
                 raise SecretOperationError("client-close-failed") from None
-            else:
-                self._closed = True
+            self._closed = True
 
     async def __aenter__(self) -> AzureSecretsProvider:
         """Return the provider for ``async with`` ownership."""

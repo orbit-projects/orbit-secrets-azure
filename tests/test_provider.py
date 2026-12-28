@@ -16,7 +16,12 @@
 import asyncio
 
 import pytest
-from orbit_secrets import SecretAccessDeniedError, SecretReference, SecretUnavailableError
+from orbit_secrets import (
+    SecretAccessDeniedError,
+    SecretOperationError,
+    SecretReference,
+    SecretUnavailableError,
+)
 
 from orbit_secrets_azure import AzureSecretsConfig, AzureSecretsProvider
 
@@ -134,6 +139,46 @@ async def test_cancellation_releases_close_drain_and_closes_owned_resources():
     await close
 
     assert client.closed and credential.closed
+
+
+@pytest.mark.asyncio
+async def test_close_attempts_both_resources_and_retries_only_failed_client():
+    class FailOnceClient(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.close_calls = 0
+
+        async def close(self):
+            self.close_calls += 1
+            if self.close_calls == 1:
+                raise RuntimeError("temporary transport close failure")
+            self.closed = True
+
+    class CountingCredential(FakeCredential):
+        def __init__(self):
+            super().__init__()
+            self.close_calls = 0
+
+        async def close(self):
+            self.close_calls += 1
+            self.closed = True
+
+    credential, client = CountingCredential(), FailOnceClient()
+    provider = AzureSecretsProvider(
+        AzureSecretsConfig(vault_url="https://vault.example.net"),
+        credential_factory=lambda: credential,
+        client_factory=lambda _url, _credential: client,
+    )
+    await provider.resolve(SecretReference(name="orders-db"))
+
+    with pytest.raises(SecretOperationError, match="failed"):
+        await provider.aclose()
+    assert credential.closed and credential.close_calls == 1
+    assert not client.closed and client.close_calls == 1
+
+    await provider.aclose()
+    assert client.closed and client.close_calls == 2
+    assert credential.close_calls == 1
 
 
 @pytest.mark.parametrize(
