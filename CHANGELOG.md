@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in live Key Vault read check using the real Azure SDK and a dedicated test secret.
+
 - Verify wheel and source distribution installation and imports in CI.
 - Attempt to close both the Key Vault client and identity credential, and retry only failed cleanup.
 
