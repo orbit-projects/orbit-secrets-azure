@@ -40,3 +40,12 @@ Before publishing a release, verify the exact source revision, dependency set, a
 Optional live validation must use a dedicated non-production vault and one synthetic test secret
 with narrowly scoped read access. Do not use production vaults for release tests or disclose secret
 contents in evidence.
+
+## Live Azure check
+
+The opt-in live test calls Key Vault through the real async SDK and `DefaultAzureCredential`. Set
+`ORBIT_SECRETS_RUN_LIVE_TESTS=1`, `ORBIT_AZURE_SECRETS_TEST_VAULT_URL`, and
+`ORBIT_AZURE_SECRETS_TEST_SECRET_NAME` for a dedicated synthetic secret in a non-production vault.
+Optionally set `ORBIT_AZURE_SECRETS_TEST_VERSION` to pin the immutable version. Grant the test
+identity read access only to that secret. The check reads twice and asserts version metadata; it
+never prints or asserts secret contents.
